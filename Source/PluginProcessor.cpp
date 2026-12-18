@@ -68,6 +68,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout MaestroProcessor::createLayo
     dB (countVol, "Count Voice Volume", -36.0f, 6.0f, 0.0f);
     toggle (countClick, "Click Under Count", true);
     choice (afterCount, "After Count", afterNames, 0);
+    choice (countStyle, "Count Style", countStyleNames, 0);
+    choice (conductMode, "Conducting", conductNames, ConductAuto);
 
     choice (humanMode, "Humanise", humanNames, HumanOff);
     p.push_back (std::make_unique<juce::AudioParameterFloat> (pid (humanAmount), "Humanise Amount", juce::NormalisableRange<float> (0.0f, 40.0f, 0.5f), 12.0f,
@@ -83,33 +85,39 @@ juce::AudioProcessorValueTreeState::ParameterLayout MaestroProcessor::createLayo
 
 void MaestroProcessor::loadVoice()
 {
-    // the spoken count: count_1.wav ... count_7.wav, whichever exist
-    std::vector<SampleData> words;
-    for (int i = 1; i <= 7; ++i)
+    // the spoken count: takes a, b, c ... each count_<take>_1.wav up to count_<take>_12.wav, whichever exist
+    std::vector<std::vector<SampleData>> takes;
+    for (char take = 'a'; take <= 'z'; ++take)
     {
-        int size = 0;
-        const auto* data = BinaryData::getNamedResource (("count_" + juce::String (i) + "_wav").toRawUTF8(), size);
-        if (data == nullptr) break;
-        std::unique_ptr<juce::AudioFormatReader> r (formats.createReaderFor (std::make_unique<juce::MemoryInputStream> (data, (size_t) size, false)));
-        if (r == nullptr) break;
-        juce::AudioBuffer<float> b ((int) r->numChannels, (int) r->lengthInSamples);
-        r->read (&b, 0, b.getNumSamples(), 0, true, true);
-        SampleData w;
-        w.sourceRate = r->sampleRate;
-        w.data.assign (b.getReadPointer (0), b.getReadPointer (0) + b.getNumSamples());
-        // where the vowel starts: the first 5 ms window above -15 dB of the word's peak
-        float peak = 0.0f;
-        for (float x : w.data) peak = juce::jmax (peak, std::abs (x));
-        const int hop = juce::jmax (1, (int) (0.005 * w.sourceRate));
-        for (int s = 0; s < (int) w.data.size(); s += hop)
+        std::vector<SampleData> words;
+        for (int i = 1; i <= 12; ++i)
         {
-            float m = 0.0f;
-            for (int k = s; k < juce::jmin ((int) w.data.size(), s + hop); ++k) m = juce::jmax (m, std::abs (w.data[(size_t) k]));
-            if (m > 0.18f * peak) { w.beatPointSec = s / w.sourceRate; break; }
+            int size = 0;
+            const auto* data = BinaryData::getNamedResource (("count_" + juce::String::charToString (take) + "_" + juce::String (i) + "_wav").toRawUTF8(), size);
+            if (data == nullptr) break;
+            std::unique_ptr<juce::AudioFormatReader> r (formats.createReaderFor (std::make_unique<juce::MemoryInputStream> (data, (size_t) size, false)));
+            if (r == nullptr) break;
+            juce::AudioBuffer<float> b ((int) r->numChannels, (int) r->lengthInSamples);
+            r->read (&b, 0, b.getNumSamples(), 0, true, true);
+            SampleData w;
+            w.sourceRate = r->sampleRate;
+            w.data.assign (b.getReadPointer (0), b.getReadPointer (0) + b.getNumSamples());
+            // where the vowel starts: the first 5 ms window above -15 dB of the word's peak
+            float peak = 0.0f;
+            for (float x : w.data) peak = juce::jmax (peak, std::abs (x));
+            const int hop = juce::jmax (1, (int) (0.005 * w.sourceRate));
+            for (int s = 0; s < (int) w.data.size(); s += hop)
+            {
+                float m = 0.0f;
+                for (int k = s; k < juce::jmin ((int) w.data.size(), s + hop); ++k) m = juce::jmax (m, std::abs (w.data[(size_t) k]));
+                if (m > 0.18f * peak) { w.beatPointSec = s / w.sourceRate; break; }
+            }
+            words.push_back (std::move (w));
         }
-        words.push_back (std::move (w));
+        if (words.empty()) break;
+        takes.push_back (std::move (words));
     }
-    conductor.setVoiceWords (std::move (words));
+    conductor.setVoiceTakes (std::move (takes));
 }
 
 bool MaestroProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -147,6 +155,7 @@ ConductorSettings MaestroProcessor::readSettings() const
     s.countVolDb = v (countVol) <= -35.95f ? -120.0f : v (countVol);
     s.countClick = v (countClick) > 0.5f;
     s.silentAfter = juce::roundToInt (v (afterCount)) == 1;
+    s.countGroups = juce::roundToInt (v (countStyle)) == 1;
     s.humanMode = juce::roundToInt (v (humanMode));
     s.humanMs = v (humanAmount);
     s.lockBars = lockBars[juce::jlimit (0, 3, juce::roundToInt (v (humanLock)))];

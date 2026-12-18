@@ -144,6 +144,42 @@ public:
         ++version;
     }
 
+    // The bar's groups, for the spoken count and the conductor: the accent grouping if it splits the bar
+    // (2+2+3), otherwise the usual one for the metre. `beatsAlone`: simple metres (up to 4) are four single
+    // beats for the conductor, but one group of four for counting. Returns how many groups went in `out`.
+    int groupsOf (int num, int den, bool beatsAlone, int* out, int maxGroups) const
+    {
+        num = juce::jlimit (1, maxBeats, num);
+        int n = 0;
+        if ((mask (0, 0) & 1) != 0)
+        {
+            int last = 0;
+            for (int b = 1; b < num && n < maxGroups - 1; ++b)
+                if ((mask (b, 0) & 1) != 0) { out[n++] = b - last; last = b; }
+            out[n++] = num - last;
+            if (n >= 2) return n;
+        }
+        return usualGroups (num, den, beatsAlone, out, maxGroups);
+    }
+
+    static int usualGroups (int num, int den, bool beatsAlone, int* out, int maxGroups)
+    {
+        int n = 0;
+        auto put = [&] (std::initializer_list<int> gs) { for (int g : gs) if (n < maxGroups) out[n++] = g; return n; };
+        if (num <= 4)                           { if (! beatsAlone) return put ({ num }); for (int i = 0; i < num; ++i) out[n++] = 1; return n; }
+        if (num == 5)                           return put ({ 3, 2 });
+        if (num == 6)                           return put ({ 3, 3 });
+        if (num == 7)                           return put ({ 2, 2, 3 });
+        if (num == 8)                           return den >= 8 ? put ({ 3, 3, 2 }) : put ({ 4, 4 });
+        if (num == 9)                           return put ({ 3, 3, 3 });
+        if (num == 10)                          return put ({ 3, 3, 2, 2 });
+        if (num == 11)                          return put ({ 3, 3, 3, 2 });
+        if (num == 12)                          return put ({ 3, 3, 3, 3 });
+        const int G = juce::jmin (4, maxGroups);  // longer bars: at most four big beats
+        for (int i = 0; i < G; ++i) out[n++] = num / G + (i < num % G ? 1 : 0);
+        return n;
+    }
+
     // reads the grouping back from where the accents are: "2+2+3", or "" if beat 1 has no accent
     juce::String groupingOf (int num) const
     {

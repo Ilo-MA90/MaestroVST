@@ -15,6 +15,7 @@ enum Index
     countMode, countWait, countEntry, countBars, countVol, countClick, afterCount,
     humanMode, humanAmount, humanLock, humanLoose,
     subdivision,
+    countStyle, conductMode,            // added later: kept at the end so saved songs still load
     count
 };
 
@@ -26,7 +27,8 @@ inline const char* const ids[count] {
     "swing", "pocket", "doubleTime",
     "countMode", "countWait", "countEntry", "countBars", "countVol", "countClick", "afterCount",
     "humanMode", "humanAmount", "humanLock", "humanLoose",
-    "subdivision"
+    "subdivision",
+    "countStyle", "conductMode"
 };
 
 inline const char* id (Index i) { return ids[i]; }
@@ -48,6 +50,10 @@ enum CountMode { CountOff, CountFromPlay, CountAtBar };
 inline const juce::StringArray countModeNames { "OFF", "FROM PLAY", "AT BAR" };
 inline const juce::StringArray countBarsNames { "1 BAR", "2 BARS" };
 inline const juce::StringArray afterNames     { "CLICK", "SILENT" };
+inline const juce::StringArray countStyleNames { "1 TO N", "GROUPS" };   // count straight through, or restart at each group (7/8: 1 2, 1 2, 1 2 3)
+
+enum ConductMode { ConductAuto, ConductAllBeats, ConductMainBeats };
+inline const juce::StringArray conductNames { "AUTO", "ALL BEATS", "MAIN BEATS" };   // 6/8 in 6, or in 2; AUTO goes by the tempo
 
 enum HumanMode { HumanOff, Rush, Drag, Breathe, PushPull };
 inline const juce::StringArray humanNames { "OFF", "RUSH", "DRAG", "BREATHE", "PUSH-PULL" };

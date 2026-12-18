@@ -139,6 +139,7 @@ private:
     bool lampOn[4] {};
     bool tempoLamp = false, wasAnimating = true;
     int lastPatternVersion = -1, lastPresetVersion = -1, lastBeats = -1, lastSub = -1;
+    int lastDen = -1;
     double startMs = 0.0, nextBlinkMs = 0.0;
     juce::Random random;
 };

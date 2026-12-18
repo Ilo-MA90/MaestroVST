@@ -1,4 +1,5 @@
 #include "Skin.h"
+#include "Pattern.h"
 #include <optional>
 
 namespace Skin
@@ -161,6 +162,7 @@ const juce::StringArray* stepNames (Params::Index p)
     {
         case countBars:  return &countBarsNames;
         case afterCount: return &afterNames;
+        case countStyle: return &countStyleNames;
         case humanLock:  return &lockNames;
         default:         return nullptr;
     }
@@ -576,17 +578,20 @@ void paintTextures (juce::Image& img, float scale)
             }
             else if (y < 70.0f)
             {
-                // --- brushed aluminium: horizontal streaks, a soft anisotropic highlight band
-                float lum = 0.93f - 0.15f * (y / 70.0f);
-                lum += (valueNoise (x * 0.012f, y * 2.6f) - 0.5f) * 0.07f;
-                lum += (valueNoise (x * 0.08f, y * 9.0f) - 0.5f) * 0.05f;
-                lum += 0.09f * std::exp (-std::pow ((y - 24.0f) / 10.0f, 2.0f)) * (0.75f + 0.25f * valueNoise (x * 0.004f, 3.0f));
-                lum += (hash2 (px, py) - 0.5f) * 0.025f;
+                // --- the same aged aluminium as the pattern plate: its colour fading down the plate,
+                // a tired satin grain, oxidation clouds and old stains, a soft bevel at the edges
+                c = blendColour (juce::Colour (0xffcfc9b7), juce::Colour (0xffb1aa95), y / 70.0f);
+                float lum = 1.0f;
+                lum += (valueNoise (x * 0.012f, y * 2.6f) - 0.5f) * 0.06f;
+                lum += (valueNoise (x * 0.08f, y * 9.0f) - 0.5f) * 0.04f;
+                lum += 0.05f * std::exp (-std::pow ((y - 24.0f) / 12.0f, 2.0f)) * (0.75f + 0.25f * valueNoise (x * 0.004f, 3.0f));
+                lum += (hash2 (px, py) - 0.5f) * 0.03f;
                 if (y > 66.0f) lum -= (y - 66.0f) * 0.06f;                                               // bevel
-                if (y < 2.0f)  lum += (2.0f - y) * 0.05f;
-                lum = juce::jlimit (0.0f, 1.0f, lum);
-                // brushed brass: warm but kept light
-                c = juce::Colour::fromFloatRGBA (juce::jmin (1.0f, lum * 1.04f), lum * 0.87f, lum * 0.60f, 1.0f);
+                if (y < 2.0f)  lum += (2.0f - y) * 0.04f;
+                c = c.withMultipliedBrightness (juce::jmax (0.0f, lum));
+                const float cloud = fbm (x * 0.018f + 40.0f, y * 0.05f, 3);
+                if (cloud > 0.55f) c = c.interpolatedWith (juce::Colour (0xff6b5f44), juce::jmin (0.16f, (cloud - 0.55f) * 0.7f));   // stains
+                else if (cloud < 0.38f) c = c.interpolatedWith (juce::Colour (0xffe8e2d0), juce::jmin (0.14f, (0.38f - cloud) * 0.6f));   // rubbed bright
             }
             else
             {
@@ -876,14 +881,14 @@ const std::vector<SectionLayout>& sections()
             { { sndA, "ACCENT", K::Selector }, { volA, "VOLUME", K::Knob }, { pitchA, "PITCH", K::Knob }, { muteA, "MUTE", K::Toggle } },
             { { sndB, "BEAT",   K::Selector }, { volB, "VOLUME", K::Knob }, { pitchB, "PITCH", K::Knob }, { muteB, "MUTE", K::Toggle } },
             { { sndC, "SUB",    K::Selector }, { volC, "VOLUME", K::Knob }, { pitchC, "PITCH", K::Knob }, { muteC, "MUTE", K::Toggle } } }),
-        makeSection ("FEEL", -2, { 46.0f, 446.0f, 600.0f, 150.0f }, {
+        makeSection ("FEEL", -2, { 46.0f, 446.0f, 700.0f, 150.0f }, {
             { { swing, "SWING", K::Knob }, { pocket, "POCKET", K::Knob }, { doubleTime, "2X TIME", K::Toggle },
-              { humanMode, "HUMANISE", K::Selector }, { humanAmount, "AMOUNT", K::Knob } } }),
-        makeSection ("OUTPUT", -2, { 658.0f, 446.0f, 496.0f, 150.0f }, {
+              { humanMode, "HUMANISE", K::Selector }, { humanAmount, "AMOUNT", K::Knob }, { conductMode, "CONDUCT", K::Selector } } }),
+        makeSection ("OUTPUT", -2, { 758.0f, 446.0f, 396.0f, 150.0f }, {
             { { countVol, "VOICE", K::Knob }, { hiCut, "HI-CUT", K::Knob }, { master, "MASTER", K::Knob } } }),
         makeSection ("COUNT-IN", -2, { 812.0f, 92.0f, 342.0f, 330.0f }, {
             { { countMode, "MODE", K::Selector }, { countBars, "LENGTH", K::Toggle }, { afterCount, "AFTER", K::Toggle }, { countClick, "CLICK UNDER", K::Toggle } },
-            { { countWait, "WAIT (BARS)", K::Number }, { countEntry, "ENTRY BAR", K::Number } } }),
+            { { countWait, "WAIT (BARS)", K::Number }, { countEntry, "ENTRY BAR", K::Number }, { countStyle, "COUNT", K::Toggle } } }),
     };
     return all;
 }
@@ -942,7 +947,17 @@ void drawLcdText (juce::Graphics& g, const juce::String& t, juce::Rectangle<floa
 //==============================================================================
 void drawBackground (juce::Graphics& g)
 {
-    // nameplate shadow and engraving (the brass itself comes from paintTextures)
+    // a lifetime of light scratches on the nameplate, like the pattern plate's
+    for (int i = 0; i < 90; ++i)
+    {
+        const float sx = 34.0f + hash2 (i, 1401) * (W - 68.0f), sy = 2.0f + hash2 (i, 1403) * 64.0f;
+        const float ang = (hash2 (i, 1405) - 0.5f) * (hash2 (i, 1406) > 0.8f ? 3.0f : 0.35f);
+        const float len = 4.0f + 40.0f * hash2 (i, 1407) * hash2 (i, 1408);
+        g.setColour ((hash2 (i, 1409) > 0.45f ? juce::Colour (0xfff6f2e6) : juce::Colour (0xff4a4235)).withAlpha (0.10f + 0.14f * hash2 (i, 1411)));
+        g.drawLine (sx, sy, sx + std::cos (ang) * len, juce::jlimit (1.0f, 68.0f, sy + std::sin (ang) * len), 0.5f);
+    }
+
+    // nameplate shadow and engraving (the metal itself comes from paintTextures)
     juce::ColourGradient hs (juce::Colours::black.withAlpha (0.5f), 0.0f, 70.0f, juce::Colours::transparentBlack, 0.0f, 82.0f, false);
     g.setGradientFill (hs);
     g.fillRect (34.0f, 70.0f, W - 68.0f, 12.0f);
@@ -1399,40 +1414,113 @@ void fillWithShade (juce::Graphics& g, const juce::Path& path, juce::Colour base
     g.fillPath (path);
 }
 
-// beat points of the classic conducting patterns, seen from the front (we are the orchestra).
-// x: + = across his body (our right), - = outward (our left); y: + = down. The last point is the upbeat.
-juce::Point<float> beatPoint (int k, int num)
+// ---- Conducting: the established beat patterns, right hand, built from the bar's groups.
+// The big beats follow the 1, 2, 3 or 4 shape (2: down, up. 3: down, out, up. 4: down, in, out, up;
+// longer: 5 = down, in, in, out, up and the German 6 = down, in, in, out, out, up). The small beats in
+// each group bounce on from their big beat, away from the next big beat (so 6/8 slow is the German 6,
+// 9/8 a subdivided 3, 12/8 a subdivided 4, 5 is 3+2 or 2+3, 7 is 2+2+3 or 3+2+2 on a 3). Every ictus
+// lands on one level line, the last a touch higher; the swing up after the last is the prep for 1.
+// When the beats come quicker than about 230 bpm only the big beats are shown (6/8 "in 2").
+// Positions are worked out from his side (x + = out to his right) and mirrored: he faces us.
+namespace
 {
-    if (num <= 1 || k == 0) return { 0.0f, 1.0f };
-    if (k == num - 1) return { -0.15f, -0.45f };
-    switch (num)
+using P = juce::Point<float>;
+
+P skeleton (int g, int G)
+{
+    switch (G)
     {
-        case 3: return { -0.95f, 0.6f };
-        case 4: return k == 1 ? juce::Point<float> { 0.75f, 0.72f } : juce::Point<float> { -0.95f, 0.62f };
-        case 6: { const float xs[] { 0.0f, 0.45f, 0.85f, -0.55f, -1.0f }; return { xs[k], 0.8f - 0.05f * (float) k }; }
+        case 1: return { 0.0f, 1.0f };
+        case 2: { const P s[] { { 0.0f, 1.0f }, { 0.5f, 0.82f } }; return s[g]; }
+        case 3: { const P s[] { { 0.0f, 1.0f }, { 0.9f, 0.8f }, { 0.38f, 0.66f } }; return s[g]; }
+        case 4: { const P s[] { { 0.0f, 1.0f }, { -0.8f, 0.8f }, { 0.95f, 0.8f }, { 0.38f, 0.64f } }; return s[g]; }
+        case 5: { const P s[] { { 0.0f, 1.0f }, { -0.5f, 0.84f }, { -0.95f, 0.8f }, { 0.95f, 0.8f }, { 0.38f, 0.64f } }; return s[g]; }
+        case 6: { const P s[] { { 0.0f, 1.0f }, { -0.45f, 0.84f }, { -0.9f, 0.8f }, { 0.5f, 0.82f }, { 0.95f, 0.78f }, { 0.38f, 0.64f } }; return s[g]; }
         default: break;
     }
-    const int mid = num / 2;
-    if (k <= mid) return { 0.3f + 0.6f * (float) k / (float) mid, 0.8f };
-    return { -0.4f - 0.6f * (float) (k - mid) / (float) juce::jmax (1, num - 1 - mid), 0.7f };
+    // more: the inward beats fan across the body, then the outward ones, then up
+    if (g == 0) return { 0.0f, 1.0f };
+    if (g == G - 1) return { 0.38f, 0.64f };
+    const int in = (G - 2) / 2;
+    if (g <= in) return { -1.0f * (float) g / (float) in, 0.84f - 0.04f * (float) g / (float) in };
+    const int out = G - 2 - in;
+    return { 1.0f * (float) (g - in) / (float) out, 0.82f - 0.04f * (float) (g - in) / (float) out };
 }
 
+struct Ictus { float t; P p; bool big; };
+
+std::vector<Ictus> beatPlan (const ConductorPose& pose)
+{
+    const int num = juce::jlimit (1, 128, pose.num);
+    std::vector<int> groups;
+    int total = 0;
+    // 2, 3 and 4 keep their own shapes whatever the accents, unless he's asked for the main beats only
+    const int given = num <= 4 && pose.conduct != Params::ConductMainBeats ? 0 : pose.numGroups;
+    for (int i = 0; i < given && total < num; ++i) { groups.push_back (juce::jmax (1, pose.groups[i])); total += groups.back(); }
+    if (groups.empty() || total != num)
+    {
+        int gs[32] {};
+        const int G = Pattern::usualGroups (num, pose.den, true, gs, 32);
+        groups.assign (gs, gs + G);
+    }
+
+    const int G = (int) groups.size();
+    // AUTO: every beat, until they come quicker than about 230 bpm; then only the main beats
+    const bool quick = pose.conduct == Params::ConductMainBeats || (pose.conduct == Params::ConductAuto && pose.beatSec < 0.26f);
+    std::vector<Ictus> plan;
+    int t = 0;
+    for (int g = 0; g < G; ++g)
+    {
+        const P big = skeleton (g, G);
+        plan.push_back ({ (float) t, big, true });
+        // the small beats bounce on from the big one, away from where the next big beat is
+        const P next = g + 1 < G ? skeleton (g + 1, G) : P { 0.0f, 0.0f };
+        float dir = big.x - next.x;
+        dir = std::abs (dir) < 0.05f ? 1.0f : (dir > 0.0f ? 1.0f : -1.0f);
+        const int n = groups[(size_t) g];
+        const float step = juce::jmin (0.22f, 0.5f / (float) juce::jmax (1, n - 1));
+        // in the last group they climb towards the top instead, building into the prep for 1
+        const bool lastGroup = g == G - 1 && G > 1;
+        const float across = lastGroup ? juce::jmin (0.09f, step * 0.5f) : step;
+        const float rise = lastGroup ? juce::jmin (0.16f, 0.45f / (float) juce::jmax (1, n - 1)) : 0.03f;
+        if (! quick)
+            for (int j = 1; j < n; ++j)
+                plan.push_back ({ (float) (t + j), { big.x + dir * across * (float) j, big.y - rise * (float) j }, false });
+        t += n;
+    }
+    for (auto& i : plan) i.p.x = -i.p.x;   // he faces us: his right is our left
+    return plan;
+}
+} // namespace
+
 float smooth (float u) { return u * u * (3.0f - 2.0f * u); }
+} // namespace
 
 juce::Point<float> handPattern (const ConductorPose& p)
 {
     if (! p.playing)   return { -0.35f, 0.15f };
     if (p.state == 0)  return { -0.12f, -0.75f + 0.03f * (float) std::sin (p.time * 6.0) };
     const int n = juce::jlimit (1, 128, p.num);
-    const double pos = std::fmod (juce::jmax (0.0, p.beatPos), (double) n);
-    const int k = (int) pos;
-    const float u = (float) (pos - k);
-    const auto a = beatPoint (k, n), b = beatPoint ((k + 1) % n, n);
-    const float travel = smooth (juce::jlimit (0.0f, 1.0f, (u - 0.08f) / 0.92f));
-    juce::Point<float> h { a.x + (b.x - a.x) * travel, a.y + (b.y - a.y) * travel };
-    h.y -= 0.55f * std::sin (juce::MathConstants<float>::pi * std::pow (u, 0.75f)) * (k == n - 1 ? 0.3f : 1.0f);
+    const auto plan = beatPlan (p);
+    const float pos = (float) std::fmod (juce::jmax (0.0, p.beatPos), (double) n);
+    size_t k = 0;
+    while (k + 1 < plan.size() && plan[k + 1].t <= pos) ++k;
+    const auto& a = plan[k];
+    const bool last = k + 1 == plan.size();
+    const auto& b = last ? plan[0] : plan[k + 1];
+    const float len = (last ? (float) n : b.t) - a.t;
+    const float u = juce::jlimit (0.0f, 1.0f, (pos - a.t) / juce::jmax (0.001f, len));
+    // across: eased from one ictus to the next; up: a rebound off the ictus that falls into the next.
+    // After a big beat the bounce is bigger; after the last it rises to the top, the prep for 1.
+    const float travel = smooth (juce::jlimit (0.0f, 1.0f, (u - 0.06f) / 0.94f));
+    P h { a.p.x + (b.p.x - a.p.x) * travel, a.p.y + (b.p.y - a.p.y) * travel };
+    const float rebound = last ? 1.45f : (b.big ? 0.55f : 0.2f);
+    h.y -= rebound * std::sin (juce::MathConstants<float>::pi * std::pow (u, 0.75f));
     return h;
 }
+
+namespace
+{
 
 void drawFlipper (juce::Graphics& g, juce::Point<float> sh, juce::Point<float> tip)
 {
@@ -1524,6 +1612,11 @@ const PartSpec& partSpec (Part p)
         { "digit_5", "Number 5 for the bubble.", 28.0f, 34.0f, { 14.0f, 17.0f } },
         { "digit_6", "Number 6 for the bubble.", 28.0f, 34.0f, { 14.0f, 17.0f } },
         { "digit_7", "Number 7 for the bubble.", 28.0f, 34.0f, { 14.0f, 17.0f } },
+        { "digit_8", "Number 8 for the bubble.", 28.0f, 34.0f, { 14.0f, 17.0f } },
+        { "digit_9", "Number 9 for the bubble.", 28.0f, 34.0f, { 14.0f, 17.0f } },
+        { "digit_10", "Number 10 for the bubble.", 28.0f, 34.0f, { 14.0f, 17.0f } },
+        { "digit_11", "Number 11 for the bubble.", 28.0f, 34.0f, { 14.0f, 17.0f } },
+        { "digit_12", "Number 12 for the bubble.", 28.0f, 34.0f, { 14.0f, 17.0f } },
     };
     return specs[juce::jlimit (0, (int) Part::NumParts - 1, (int) p)];
 }
@@ -1652,9 +1745,12 @@ void drawPartVector (juce::Graphics& g, Part p)
         default:   // digits
         {
             const int n = (int) p - (int) Part::Digit1 + 1;
-            g.setFont (wideFont (24.0f));
+            g.setFont (wideFont (n >= 10 ? 18.0f : 24.0f));   // two digits squeeze into the same bubble
             g.setColour (juce::Colour (0xff2a2520));
-            g.drawText (juce::String (n), juce::Rectangle<float> (0.0f, 0.0f, 28.0f, 34.0f), juce::Justification::centred, false);
+            if (n >= 10)   // a little wider than the digit's cell, narrowed to fit if it must
+                g.drawFittedText (juce::String (n), juce::Rectangle<int> (-6, 0, 40, 34), juce::Justification::centred, 1, 0.6f);
+            else
+                g.drawText (juce::String (n), juce::Rectangle<float> (0.0f, 0.0f, 28.0f, 34.0f), juce::Justification::centred, false);
             break;
         }
     }
@@ -1766,7 +1862,7 @@ void drawConductor (juce::Graphics& g, juce::Rectangle<float> area, const Conduc
         const auto bubbleT = juce::AffineTransform::translation (-bs.pivot.x, -bs.pivot.y).scaled (pop).translated (anchor.x, anchor.y);
         g.beginTransparencyLayer (fade);
         drawPart (g, Part::Bubble, bubbleT);
-        const int n = juce::jlimit (1, 7, p.countWord);
+        const int n = juce::jlimit (1, 12, p.countWord);
         const auto digit = (Part) ((int) Part::Digit1 + n - 1);
         const auto& ds = partSpec (digit);
         const auto centre = partSpec (Part::Bubble).attach.transformedBy (bubbleT);

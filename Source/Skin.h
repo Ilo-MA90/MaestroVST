@@ -109,7 +109,14 @@ struct ConductorPose
     float wordAge = 1.0f;      // 0 = just spoken
     float blink = 0.0f;        // 0..1 eyelid
     double time = 0.0;         // seconds, for idle sway
+    int den = 4;
+    float beatSec = 0.5f;      // how long one beat lasts: quick beats are conducted in their groups
+    int groups[32] {};         // the bar's groups for conducting (e.g. 2,2,3)
+    int numGroups = 0;         // 0 = work them out from the metre
+    int conduct = 0;           // Params::ConductMode: AUTO, ALL BEATS, MAIN BEATS
 };
+// where the conductor's hand is on the beat pattern (x: + = our right, y: + = down; about -1..1)
+juce::Point<float> handPattern (const ConductorPose&);
 void drawConductor (juce::Graphics&, juce::Rectangle<float> area, const ConductorPose&);
 
 // ---- The conductor is a cut-out puppet: each part is a separate picture with a pivot.
@@ -117,7 +124,7 @@ void drawConductor (juce::Graphics&, juce::Rectangle<float> area, const Conducto
 enum class Part
 {
     Body, HeadRest, HeadBlink, HeadReady, HeadSpeak, ArmBaton, Baton, ArmFree, Bubble, Podium,
-    Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, NumParts
+    Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9, Digit10, Digit11, Digit12, NumParts
 };
 struct PartSpec
 {

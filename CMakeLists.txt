@@ -41,14 +41,12 @@ target_sources(Maestro PRIVATE
 # Hand-drawn puppet parts: every PNG in Assets/art is built in automatically (see Assets/art/ART-GUIDE.txt).
 file(GLOB MAESTRO_ART CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Assets/art/art_*.png")
 
-# The spoken count: add count_5.wav ... count_7.wav here when they exist.
+# The spoken count: three takes (a, b, c) of one to twelve, count_<take>_<number>.wav
+file(GLOB MAESTRO_VOICE CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Assets/voice/count_*.wav")
 juce_add_binary_data(MaestroData SOURCES
     ${MAESTRO_ART}
+    ${MAESTRO_VOICE}
     Assets/signature.png
-    Assets/voice/count_1.wav
-    Assets/voice/count_2.wav
-    Assets/voice/count_3.wav
-    Assets/voice/count_4.wav
     Assets/fonts/anton.ttf
     Assets/fonts/bitter_italic.ttf
     Assets/fonts/montserrat_semibold.ttf

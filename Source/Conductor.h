@@ -41,6 +41,7 @@ struct ConductorSettings
     int countMode = Params::CountOff, countWait = 0, countEntry = 5, countBars = 1;
     float countVolDb = 0.0f;
     bool countClick = true, silentAfter = false;
+    bool countGroups = false;     // count restarts at each group: 1 2, 1 2, 1 2 3
     int humanMode = Params::HumanOff;
     float humanMs = 12.0f, humanLooseMs = 0.0f;
     int lockBars = 4;
@@ -52,7 +53,8 @@ class Conductor
 public:
     static constexpr int maxPlayers = 64;
 
-    void setVoiceWords (std::vector<SampleData> words)    { voiceWords = std::move (words); }
+    // takes of the spoken count, each one..twelve; each count-in uses one take, turn and turn about by where it starts
+    void setVoiceTakes (std::vector<std::vector<SampleData>> takes) { voiceTakes = std::move (takes); }
     void setUserSample (int ch, const SampleData* s)       { userSample[(size_t) ch].store (s); }
     const SampleData* getUserSample (int ch) const         { return userSample[(size_t) ch].load(); }
 
@@ -172,6 +174,8 @@ private:
         int group = 0;         // 0-2 = channels, 3 = spoken count
         int fade = -1;         // >= 0 while choking: samples of fade left
         bool active = false;
+        int fadeIn = 0;        // > 0: started part-way in, so it eases in over this many samples
+        int fadeInLeft = 0;
     };
 
     static double hash01 (juce::uint64 k)
@@ -236,7 +240,21 @@ private:
         auto fire = [&] (double e, double offMs, juce::uint64 key, auto&& start)
         {
             const double at = (e - ppq0) / pps + offMs * 0.001 * sr;
-            if (at >= (double) n || at < lowBound || alreadyFired (key)) return;
+            if (at >= (double) n || alreadyFired (key)) return;
+            if (at < lowBound)
+            {
+                // Just started (or the cycle jumped back) and this was due a moment ago, but only because it
+                // leads in early (the count's words start before their beat; a click pushed ahead of it).
+                // The beat itself is now or still to come, so play it now; a word skips the bit of its
+                // lead-in that has already gone, so its vowel still lands on the beat.
+                const double beatAt = (e - ppq0) / pps;
+                if (contiguous || beatAt < -2.0) return;
+                remember (key);
+                leadInSkip = juce::jmax (0, (int) (-at - 0.012 * sr));
+                start (0);
+                leadInSkip = 0;
+                return;
+            }
             remember (key);
             start (juce::jmax (0, (int) std::floor (at + 1.0e-6)));
         };
@@ -254,16 +272,34 @@ private:
             {
                 const bool firstOfTwo = (s.countBars == 2 && countIndex == 0);
                 const int mid = (tp.num + 1) / 2;
+                // counting in groups: where each group starts, and which group each beat is in
+                int groupSizes[32] {}, groupOf[Pattern::maxBeats] {}, groupStart[Pattern::maxBeats] {};
+                int G = 1;
+                if (s.countGroups)
+                {
+                    G = pattern.groupsOf (tp.num, tp.den, false, groupSizes, 32);
+                    for (int gi = 0, at = 0; gi < G; at += groupSizes[gi++])
+                        for (int j = at; j < juce::jmin (tp.num, at + groupSizes[gi]); ++j) { groupOf[j] = gi; groupStart[j] = at; }
+                }
                 for (int k = 0; k < tp.num; ++k)
                 {
                     int word = k + 1;
-                    if (firstOfTwo) word = (k == 0 ? 1 : (k == mid && tp.num > 1 ? 2 : 0));
+                    if (s.countGroups && G >= 2)
+                        word = firstOfTwo ? (k == groupStart[k] ? groupOf[k] + 1 : 0)   // first of two bars: the big beats, 1 . 2 . 3 . .
+                                          : k - groupStart[k] + 1;                       // 1 2, 1 2, 1 2 3
+                    else if (firstOfTwo) word = (k == 0 ? 1 : (k == mid && tp.num > 1 ? 2 : 0));
                     const double e = barStart + k * q;
                     const juce::uint64 kbase = ((juce::uint64) std::llround (e * 7680.0) << 4);
 
                     if (word > 0)
                     {
-                        const SampleData* w = word <= (int) voiceWords.size() ? &voiceWords[(size_t) word - 1] : nullptr;
+                        // one take for the whole count-in, chosen by the bar it starts on (same every playback)
+                        const SampleData* w = nullptr;
+                        if (! voiceTakes.empty())
+                        {
+                            const auto& take = voiceTakes[(size_t) ((barNo - countIndex) % (juce::int64) voiceTakes.size())];
+                            if (word <= (int) take.size()) w = &take[(size_t) word - 1];
+                        }
                         if (w != nullptr && ! w->data.empty())
                             fire (e, s.pocketMs - w->beatPointSec * 1000.0, kbase | 3u, [&] (int at)
                             {
@@ -343,6 +379,11 @@ private:
             for (auto& p : players) if (p.pos / juce::jmax (1, p.len) > slot->pos / juce::jmax (1, slot->len)) slot = &p;
         }
         *slot = Player { data, len, 0.0, rate, gain, at, group, -1, true };
+        if (group == 3 && leadInSkip > 0)   // a word started late: skip what's gone and ease in
+        {
+            slot->pos = leadInSkip * rate;
+            slot->fadeIn = slot->fadeInLeft = juce::jmax (1, (int) (0.004 * sr));
+        }
         pendingHit[(size_t) group] = juce::jmin (pendingHit[(size_t) group] < 0 ? at : pendingHit[(size_t) group], at);
     }
 
@@ -367,6 +408,7 @@ private:
                 if (i0 + 1 >= p.len) { p.active = false; break; }
                 const float fr = (float) (p.pos - i0);
                 float x = p.data[i0] + fr * (p.data[i0 + 1] - p.data[i0]);
+                if (p.fadeInLeft > 0) { x *= 1.0f - (float) p.fadeInLeft / (float) p.fadeIn; --p.fadeInLeft; }
                 if (p.fade >= 0)
                 {
                     x *= (float) p.fade / (float) fadeLen;
@@ -434,7 +476,8 @@ public:
 private:
     double sr = 44100.0;
     std::array<std::vector<float>, Params::NumSounds> bank;
-    std::vector<SampleData> voiceWords;
+    std::vector<std::vector<SampleData>> voiceTakes;
+    int leadInSkip = 0;   // set while firing a word that started late: samples of it already gone
     std::array<std::atomic<const SampleData*>, 3> userSample { nullptr, nullptr, nullptr };
     std::array<Player, maxPlayers> players {};
     std::array<int, 4> pendingHit { -1, -1, -1, -1 };

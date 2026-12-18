@@ -568,6 +568,9 @@ void FrontPanel::tick()
     pose.playing = playing;
     pose.beatPos = beatPos;
     pose.num = num;
+    pose.den = den;
+    pose.beatSec = (float) (beatMs / 1000.0);
+    pose.conduct = juce::roundToInt (processor.apvts.getRawParameterValue (Params::id (Params::conductMode))->load());
     pose.state = (state == 0 && ! (entry > 0 && bar < entry)) ? 1 : state;   // silent after the count: he keeps conducting
     pose.time = (now - startMs) / 1000.0;
     const double wordAgeMs = now - d.hitMs[3].load();
@@ -603,10 +606,13 @@ void FrontPanel::tick()
     // the pattern grid: follow edits, the metre, and the hit that's playing
     const int pv = processor.pattern.version.load();
     const int subNow = knobSubdivision (processor);
-    if (pv != lastPatternVersion || num != lastBeats || subNow != lastSub)
+    if (pv != lastPatternVersion || num != lastBeats || subNow != lastSub || den != lastDen)
     {
         lastPatternVersion = pv;
         lastBeats = num;
+        lastDen = den;
+        // the conductor shapes his pattern round the same groups as the count
+        pose.numGroups = processor.pattern.groupsOf (num, den, true, pose.groups, (int) std::size (pose.groups));
         lastSub = subNow;
         grid.refreshFromPattern (juce::jmin (num, Pattern::maxBeats));
         const auto gtxt = processor.pattern.groupingOf (num);
