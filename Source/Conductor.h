@@ -71,6 +71,11 @@ public:
     }
 
     // ---------------------------------------------------------------- audio
+    // Logic can stop running a plug-in altogether (a track that isn't selected, with nothing on it), so it never
+    // sees the transport stop. The plug-in calls this when its blocks come back after a long gap: whatever
+    // comes next is a fresh press of play, not a cycle jump.
+    void hostWasAway() { wasPlaying = false; }
+
     void process (float* outL, float* outR, int n, const Transport& tpIn, const ConductorSettings& s, const Pattern& pattern)
     {
         juce::FloatVectorOperations::clear (outL, n);
@@ -216,14 +221,16 @@ private:
             barIdx = (juce::int64) std::llround (barOrigin / barLen);
 
         const bool contiguous = wasPlaying && std::abs (ppq0 - expectedPpq) < 4.0 * pps + 1.0e-7;
+        const bool freshStart = ! wasPlaying;
         if (! contiguous)
         {
             ringCount = 0; ringHead = 0;
-            if (! wasPlaying)
+            if (freshStart)
             {
-                // where the count starts from: this bar if we're on its downbeat, otherwise the next one
+                // where the count starts from: this bar if we're on (or just past) its downbeat, otherwise the next one.
+                // "Just past" is generous: Logic can start a few ms after the line, and that still means "this bar".
                 const double into = ppq0 - barOrigin;
-                playStartBar = barIdx + (into < 0.02 * (4.0 / tp.den) ? 0 : 1);
+                playStartBar = barIdx + (into < startTolerance * (4.0 / tp.den) ? 0 : 1);
             }
         }
         wasPlaying = true;
@@ -248,7 +255,9 @@ private:
                 // The beat itself is now or still to come, so play it now; a word skips the bit of its
                 // lead-in that has already gone, so its vowel still lands on the beat.
                 const double beatAt = (e - ppq0) / pps;
-                if (contiguous || beatAt < -2.0) return;
+                // on a fresh start, a beat we're only just past (inside the start tolerance) still plays, straight away
+                const double lateOk = freshStart ? startTolerance * (4.0 / tp.den) / pps : 2.0;
+                if (contiguous || beatAt < -lateOk) return;
                 remember (key);
                 leadInSkip = juce::jmax (0, (int) (-at - 0.012 * sr));
                 start (0);
@@ -483,6 +492,9 @@ private:
     std::array<int, 4> pendingHit { -1, -1, -1, -1 };
 
     bool wasPlaying = false;
+public:
+    static constexpr double startTolerance = 0.12;   // of a beat (~85 ms at 85 bpm)
+private:
     double expectedPpq = 0.0;
     juce::int64 playStartBar = -1;
     std::array<juce::uint64, 256> ring {};

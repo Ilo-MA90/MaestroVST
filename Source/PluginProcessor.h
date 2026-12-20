@@ -38,6 +38,7 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     Pattern pattern;
     Conductor conductor;
+    double lastBlockMs = 0.0;   // to spot Logic having stopped running us
     std::atomic<int> presetVersion { 0 };   // bumps when a saved setup is loaded, so the screen refreshes
 
 private:

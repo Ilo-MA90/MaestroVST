@@ -587,6 +587,7 @@ void FrontPanel::tick()
     status.num = num; status.den = den; status.bpm = bpm;
     status.state = state;
     status.entryBar = entry;
+    status.countWord = state == 2 ? pose.countWord : 0;   // the number being said, for the screen
     status.beatGlow = (float) juce::jmax (0.0, 1.0 - frac * 2.0);
 
     // lamps

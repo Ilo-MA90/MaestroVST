@@ -1046,7 +1046,7 @@ void drawStatus (juce::Graphics& g, const Status& s)
     // state annunciator in the middle
     juce::String tag = "STOPPED";
     if (s.playing)
-        tag = s.state == 2 ? "COUNTING IN" : s.state == 0 ? (s.entryBar > 0 && s.bar < s.entryBar ? "WAITING" : "SILENT") : "CLICK";
+        tag = s.state == 2 ? (s.countWord > 0 ? "COUNT  " + juce::String (s.countWord) : juce::String ("COUNTING IN")) : s.state == 0 ? (s.entryBar > 0 && s.bar < s.entryBar ? "WAITING" : "SILENT") : "CLICK";
     if (s.entryBar > 0)
         tag += "   >  " + juce::String (s.entryBar);
     const juce::Rectangle<float> tagR (d.getX() + 122.0f, d.getY() + 2.0f, 122.0f, 14.0f);
@@ -1852,22 +1852,6 @@ void drawConductor (juce::Graphics& g, juce::Rectangle<float> area, const Conduc
     }
     drawPart (g, Part::ArmBaton, place (Part::ArmBaton, shoulder, armAngle));
 
-    // speech bubble with the number he's saying
-    if (p.playing && p.countWord > 0 && p.wordAge < 0.9f)
-    {
-        const float pop = juce::jmin (1.0f, p.wordAge * 8.0f + 0.4f);
-        const float fade = juce::jlimit (0.0f, 1.0f, (0.9f - p.wordAge) * 3.0f);
-        const auto anchor = F + partSpec (Part::Bubble).anchor + juce::Point<float> (0.0f, lift);
-        const auto& bs = partSpec (Part::Bubble);
-        const auto bubbleT = juce::AffineTransform::translation (-bs.pivot.x, -bs.pivot.y).scaled (pop).translated (anchor.x, anchor.y);
-        g.beginTransparencyLayer (fade);
-        drawPart (g, Part::Bubble, bubbleT);
-        const int n = juce::jlimit (1, 12, p.countWord);
-        const auto digit = (Part) ((int) Part::Digit1 + n - 1);
-        const auto& ds = partSpec (digit);
-        const auto centre = partSpec (Part::Bubble).attach.transformedBy (bubbleT);
-        drawPart (g, digit, juce::AffineTransform::translation (-ds.pivot.x, -ds.pivot.y).scaled (pop).translated (centre.x, centre.y));
-        g.endTransparencyLayer();
-    }
+    // (no speech bubble: the voice says the number, and the screen shows it)
 }
 } // namespace Skin

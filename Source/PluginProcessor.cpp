@@ -169,6 +169,14 @@ void MaestroProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     juce::ScopedNoDenormals noDenormals;
     midi.clear();
 
+    // blocks coming back after a long silence from Logic: it had stopped running us, so this is a fresh start
+    {
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        const double blockMs = 1000.0 * buffer.getNumSamples() / juce::jmax (8000.0, getSampleRate());
+        if (lastBlockMs > 0.0 && now - lastBlockMs > juce::jmax (350.0, blockMs * 6.0)) conductor.hostWasAway();
+        lastBlockMs = now;
+    }
+
     Transport tp;
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
