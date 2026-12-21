@@ -25,6 +25,8 @@ struct Transport
     double barStartPpq = -1.0;    // start of the current bar (< 0 = host didn't say)
     juce::int64 barIndex = -1;    // 0-based bar number of that bar (< 0 = host didn't say)
     int num = 4, den = 4;
+    bool looping = false;         // cycle on, with its start and end (quarter notes)
+    double loopStart = 0.0, loopEnd = 0.0;
 };
 
 // Every control value, read once per block.
@@ -71,11 +73,6 @@ public:
     }
 
     // ---------------------------------------------------------------- audio
-    // Logic can stop running a plug-in altogether (a track that isn't selected, with nothing on it), so it never
-    // sees the transport stop. The plug-in calls this when its blocks come back after a long gap: whatever
-    // comes next is a fresh press of play, not a cycle jump.
-    void hostWasAway() { wasPlaying = false; }
-
     void process (float* outL, float* outR, int n, const Transport& tpIn, const ConductorSettings& s, const Pattern& pattern)
     {
         juce::FloatVectorOperations::clear (outL, n);
@@ -221,7 +218,16 @@ private:
             barIdx = (juce::int64) std::llround (barOrigin / barLen);
 
         const bool contiguous = wasPlaying && std::abs (ppq0 - expectedPpq) < 4.0 * pps + 1.0e-7;
-        const bool freshStart = ! wasPlaying;
+        // A jump is a cycle going round only if it lands on the cycle start from (near) the cycle end.
+        const bool cycleWrap = wasPlaying && ! contiguous && tp.looping && tp.loopEnd > tp.loopStart
+                               && std::abs (ppq0 - tp.loopStart) < 0.25 && expectedPpq > tp.loopEnd - 0.5;
+        // Anything else that isn't smooth playback is a start: play pressed, the playhead moved while playing,
+        // or Logic starting from where it stopped and then jumping to the cycle start a moment later.
+        // In the first half second of playing, every jump re-decides where the count starts.
+        if (! wasPlaying) samplesPlaying = 0;
+        const bool settling = samplesPlaying < (juce::int64) (0.5 * sr);
+        const bool freshStart = ! wasPlaying || (! contiguous && ! cycleWrap) || (settling && ! contiguous);
+        samplesPlaying += n;
         if (! contiguous)
         {
             ringCount = 0; ringHead = 0;
@@ -492,6 +498,7 @@ private:
     std::array<int, 4> pendingHit { -1, -1, -1, -1 };
 
     bool wasPlaying = false;
+    juce::int64 samplesPlaying = 0;
 public:
     static constexpr double startTolerance = 0.12;   // of a beat (~85 ms at 85 bpm)
 private:
